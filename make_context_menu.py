@@ -25,14 +25,24 @@ def get_printout_strips(page, min_dim=MIN_DIM, verbose=False):
     tiles.sort(key=lambda r: (r.y0, r.x0))
     strips = []
     for t in tiles:
-        last = strips[-1] if strips else None
-        same_column = last is not None and abs(t.x0 - last.x0) < TILE_GAP and abs(t.x1 - last.x1) < TILE_GAP
-        if same_column and t.y0 - last.y1 <= TILE_GAP:
-            strips[-1] = last | t  # grow the strip downwards
-        elif last is not None and last.contains(t):
-            continue  # duplicate tile from a manual move
+        # handwriting can be stored as images too, so a tile's neighbour in y order
+        # isn't always the tile above it: look for any strip in the same column
+        for k, s in enumerate(strips):
+            same_column = abs(t.x0 - s.x0) < TILE_GAP and abs(t.x1 - s.x1) < TILE_GAP
+            if same_column and s.y0 <= t.y0 and t.y0 - s.y1 <= TILE_GAP:
+                strips[k] = s | t  # grow the strip downwards
+                break
         else:
             strips.append(fitz.Rect(t))
+
+    # drop ink images and duplicate tiles that sit on top of a bigger strip,
+    # the clip of that strip already shows them
+    def area(r):
+        return r.width * r.height
+    strips = [s for s in strips
+              if not any(o is not s and area(o) > area(s) and (o & s).is_valid and not (o & s).is_empty
+                         for o in strips)]
+    strips.sort(key=lambda r: (r.y0, r.x0))
 
     if verbose:
         for s in strips:
